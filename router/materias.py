@@ -36,7 +36,6 @@ def update_materia(data_update: MateriaSchema, materia_id: int):
         result = conn.execute(materias.select().where(materias.c.id == materia_id)).first()
         conn.commit()
         return result
-
 @materia.delete("/api/materias/{materia_id}")
 def delete_materia(materia_id: int):
     with engine.connect() as conn:

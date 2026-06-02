@@ -1,6 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from starlette.status import HTTP_204_NO_CONTENT
-from schema.user_schema import UserSchema, UserResponse, UserStatus, RecuperacionEmailSchema, CambioContrasenaSchema
+from schema.user_schema import UserSchema, UserResponse, UserStatus, RecuperacionEmailSchema, CambioContrasenaSchema, UserCreate, UserUpdate
 from config.db import engine
 from models.users import users
 from werkzeug.security import generate_password_hash,check_password_hash
@@ -9,6 +9,8 @@ from passlib.context import CryptContext
 from auth import get_current_active_user
 import random
 from mailer.email_server import send_email
+import re
+from sqlalchemy import and_
 
 user = APIRouter()
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -16,6 +18,19 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 def get_password_hash(password):
     return pwd_context.hash(password)
 
+def validarEmail(email):
+    regex = r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b'
+    if re.fullmatch(regex, email):
+        return 1
+    return 0
+
+def convertir_nombre(name: str):
+    palabras = name.split(" ")
+    palabra_formateada = ""
+    for cad in palabras:
+        palabra_formateada = palabra_formateada + cad[0].upper() + cad[1:].lower() + " "
+        print(palabra_formateada)
+    return palabra_formateada[:len(palabra_formateada)-1]
 
 @user.get("/user")
 def get_user(): 
@@ -35,32 +50,53 @@ def get_user(id: int, current_user: UserResponse = Depends(get_current_active_us
         return result
     
 @user.post("/api/user")
-def create_user(data_user: UserSchema):
+def create_user(data_user: UserCreate):
     with engine.connect() as conn:
+        user_exist = conn.execute(users.select().where(users.c.email == data_user.email)).first()
+        if user_exist:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Usuario con correo existente")
         # Hash the password
         hashed_password = get_password_hash(data_user.user_passw)
         
+        emailValido = validarEmail(data_user.email)
+        if emailValido==0:
+            raise HTTPException(status_code=404, detail="Correo con formato invalido")
         new_user = {
             "status": 0,
-            "name": data_user.name,
+            "name": convertir_nombre(data_user.name),
             "email": data_user.email,
             "celular": data_user.celular,
-            "username": data_user.username,
             "user_passw": hashed_password,
             "procedencia": data_user.procedencia,
-            "correoEnviado": 0
+            "correoEnviado": 0,
+            "No_Escuela": data_user.No_Escuela,
+            "direccion": data_user.direccion,
+            "localidad": data_user.localidad,
+            "subsistema": data_user.subsistema,
         }
-        with conn.begin():
-            conn.execute(users.insert().values(new_user))
-            #print(new_user)
+        
+        conn.execute(users.insert().values(new_user))
+        conn.commit()
         return new_user
         
 @user.put("/api/user/{user_id}", response_model=UserResponse)
-def update_user(data_update: UserSchema, user_id: int, current_user: UserResponse = Depends(get_current_active_user)):
+def update_user(data_update: UserUpdate, user_id: int, current_user: UserResponse = Depends(get_current_active_user)):
     with engine.connect() as conn:
-        conn.execute(users.update().values(name=data_update.name, username=data_update.username,
-        user_passw=data_update.user_passw, email=data_update.email, celular=data_update.celular,
-        procedencia=data_update.procedencia, correoEnviado=data_update.correoEnviado).where(users.c.id == user_id))
+        user_exist = conn.execute(users.select().where(and_(users.c.email == data_update.email, users.c.id != user_id))).first()
+        if user_exist:
+            raise HTTPException(status_code=400, detail="Usuario con correo existente")
+        
+        formato_nombre = convertir_nombre(data_update.name)
+        emailValido = validarEmail(data_update.email)
+        if emailValido==0:
+            raise HTTPException(status_code=404, detail="Correo con formato invalido")
+        conn.execute(users.update().values(name=formato_nombre,
+        email=data_update.email, celular=data_update.celular,
+        procedencia=data_update.procedencia,
+        No_Escuela=data_update.No_Escuela,
+        direccion=data_update.direccion,
+        localidad=data_update.localidad,
+        subsistema=data_update.subsistema).where(users.c.id == user_id))
         result = conn.execute(users.select().where(users.c.id == user_id)).first()
         conn.commit()
         return result

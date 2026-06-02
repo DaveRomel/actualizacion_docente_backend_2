@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from typing import Union
+from typing import Union, Optional
 from typing_extensions import Annotated
 import jwt
 from fastapi import Depends, HTTPException, status, APIRouter
